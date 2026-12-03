@@ -1,11 +1,10 @@
 name: ci
 
-# The project was developed on a single machine and a single toolchain, and
-# that monoculture is what let a new[]/operator-delete mismatch and an
-# allocator-specific conclusion ship unnoticed: Apple's ASan disables
-# alloc_dealloc_mismatch by default, and macOS libmalloc is much slower relative
-# to glibc than the README implied. Building and measuring on Linux/glibc with
-# both GCC and Clang is the cheapest guard against repeating that.
+# Builds, tests and sanitizes on Linux (GCC and Clang) and macOS, because both
+# bugs and benchmark conclusions here are toolchain- and allocator-specific:
+# Apple's ASan leaves alloc_dealloc_mismatch off by default, and macOS
+# libmalloc is far slower relative to glibc. The benchmark job measures on
+# Linux/glibc, the realistic deployment target.
 on:
   push:
     branches: [main]

@@ -14,6 +14,14 @@
 #include <utility>
 #include <vector>
 
+// A resting order in the baseline book. Side and price are not stored: the
+// level an order sits in already knows its price, and the id index records both
+// for cancel and modify.
+struct Order {
+    OrderId id;
+    Qty     qty;
+};
+
 // Baseline limit order book: idiomatic STL, correct and readable.
 //
 // Price levels live in an ordered std::map per side (bids descending, asks
@@ -25,13 +33,6 @@
 // general-purpose allocator and over a freelist pool. That is the control that
 // separates "laid out for the cache" from "stopped calling malloc" -- see
 // poolAllocator.h.
-struct Order {
-    OrderId id;
-    Side    side;
-    Price   price;
-    Qty     qty;
-};
-
 template <template <class> class Alloc>
 class BasicOrderBook {
 public:
@@ -84,9 +85,8 @@ public:
     // Anything else is a cancel/replace to the back of the new level's queue,
     // and may cross.
     //
-    // Validation happens before anything is destroyed. Cancelling first and
-    // discovering the replacement is inadmissible would delete the order and
-    // report success, which is what the earlier version did.
+    // Validation happens before anything is destroyed, so a refused modify
+    // leaves the order untouched.
     Status ModifyOrder(OrderId id, Price newPrice, Qty newQty,
                        std::vector<Trade>& out) {
         if (id == kReservedOrderId) return Status::ReservedId;
@@ -155,9 +155,9 @@ private:
         Price                         price;
         typename OrderList::iterator  order;
     };
-    using Index = std::unordered_map<OrderId, Locator, std::hash<OrderId>,
-                                     std::equal_to<OrderId>,
-                                     Alloc<std::pair<const OrderId, Locator>>>;
+    using IdIndex = std::unordered_map<OrderId, Locator, std::hash<OrderId>,
+                                       std::equal_to<OrderId>,
+                                       Alloc<std::pair<const OrderId, Locator>>>;
 
     // The two sides are maps with different comparators, hence different
     // types, so per-side logic is a template over the map and the caller
@@ -170,7 +170,7 @@ private:
         return it == book.end() ? 0 : it->second.qty;
     }
 
-    void Erase(typename Index::iterator it) {
+    void Erase(typename IdIndex::iterator it) {
         const Locator loc = it->second;
         index_.erase(it);
         if (loc.side == Side::Buy) EraseFrom(bids_, loc);
@@ -221,15 +221,15 @@ private:
     void Rest(OrderId id, Side side, Price price, Qty qty) {
         auto& level = (side == Side::Buy) ? bids_[price] : asks_[price];
         level.qty += qty;
-        level.orders.push_back(Order{id, side, price, qty});
+        level.orders.push_back(Order{id, qty});
         index_.emplace(id, Locator{side, price, std::prev(level.orders.end())});
     }
 
     BookConfig cfg_;
 
-    BidMap bids_;
-    AskMap asks_;
-    Index  index_;
+    BidMap  bids_;
+    AskMap  asks_;
+    IdIndex index_;
 };
 
 using OrderBook = BasicOrderBook<std::allocator>;

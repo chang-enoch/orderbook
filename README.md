@@ -43,10 +43,10 @@ algorithm and container shapes:
 | → clustered pool | 53.9  | 1.02× | same allocator, live nodes compacted         |
 | → optimized      | 22.5  | 2.40× | flat levels, slab arena, hierarchical bitmap |
 
-The clustering step is worth only **1–2%**: 1.02× on glibc and 1.01× on the M3 — so on this workload the freelist's locality bonus is negligible and
-the allocator step really is allocation cost. That replication across two
-allocators and two microarchitectures is what makes it a result rather than a
-coincidence.
+The clustering step is worth only **1–2%**: 1.02× on glibc and 1.01× on the M3 —
+so on this workload the freelist's locality bonus is negligible and the allocator
+step really is allocation cost. That replication across two allocators and two
+microarchitectures is what makes it a result rather than a coincidence.
 
 It is still a result about _this_ tape, though: the live set peaks at ~5k orders
 and stays cache-resident whether it is compacted or not, so this control cannot
@@ -56,9 +56,10 @@ detect a locality effect that would only appear with a much larger book. See
 #### The allocator share is not portable
 
 The same code on an Apple M3 (macOS `libmalloc`, clang 21) decomposes differently.
-The M3 column was measured locally on the previous revision — laptop timings are too
+The M3 column was measured locally on an earlier revision — laptop timings are too
 noisy to refresh casually — and the engine changes since were checked on the M3 as
-performance-neutral within a few percent:
+performance-neutral within a few percent. The two baselines really are both
+61.6 ns/op; that is a coincidence, not a copied cell:
 
 | step             | Linux · glibc | M3 · libmalloc |
 | ---------------- | ------------- | -------------- |
@@ -70,9 +71,8 @@ performance-neutral within a few percent:
 
 Two things fall out of that. The layout step is 2.40× against 2.20× — within 10%
 across a change of allocator, compiler, instruction set and CPU vendor, and it is the
-finding. The
-allocator step does not: `libmalloc` is slow enough that removing it looks like a
-major optimization, while against glibc the same change is a minor one. **The total
+finding. The allocator step does not: `libmalloc` is slow enough that removing it looks
+like a major optimization, while against glibc the same change is a minor one. **The total
 is therefore 2.7–3.8× depending on whose `malloc` you are replacing**, and any
 single-platform figure for it is a local condition rather than a result.
 
@@ -124,6 +124,7 @@ make run-bench     # the tables above (the same command CI runs)
 cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 ctest --test-dir build --output-on-failure
 cmake -B build-asan -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON
+cmake --build build-asan && ctest --test-dir build-asan --output-on-failure
 ```
 
 Benchmark flags: `--events=N --seed=N --reps=N --batch=N --capacity=N --tick=N
@@ -134,7 +135,7 @@ the tables above; an unrecognized flag is an error rather than silently ignored.
 
 | Path                        | What it is                                                                                 |
 | --------------------------- | ------------------------------------------------------------------------------------------ |
-| `src/types.h`               | Shared `Price` / `Qty` / `OrderId` / `Side` / `Trade` / `BookConfig`                       |
+| `src/types.h`               | Shared types, `Status`, `BookConfig`, and the admission checks both engines call           |
 | `src/orderBook.h`           | Baseline, templated on the allocator: `OrderBook`, `PooledOrderBook`, `ScatteredOrderBook` |
 | `src/poolAllocator.h`       | Clustered and scattered freelist allocators — the two attribution controls                 |
 | `src/fastOrderBook.{h,cpp}` | Flat tick-indexed levels, hierarchical bitmap, slab arena, open addressing                 |
@@ -142,7 +143,7 @@ the tables above; an unrecognized flag is an error rather than silently ignored.
 | `bench/histogram.h`         | Preallocated sample storage and percentile reporting                                       |
 | `bench/benchmark.cpp`       | Templated driver, side-by-side comparison                                                  |
 | `tests/conformance.cpp`     | Unit matching cases + event-by-event differential                                          |
-| `.github/workflows/ci.yml`  | Build, test, and ASan on Linux (gcc + clang) and macOS                                     |
+| `.github/workflows/ci.yml`  | Build, test, ASan on Linux (gcc + clang) and macOS; CMake + ctest; benchmark on Linux      |
 | `src/main.cpp`              | Small demo that prints the book as it changes                                              |
 
 Both engines expose the **same concrete API with no virtual functions** — the benchmark is
@@ -212,6 +213,10 @@ that only showed up under measurement — two of which made the "optimized" engi
 than the one it was replacing, and one of which showed that a large part of the apparent
 win depended on which `malloc` it was measured against.
 
+The tables in findings 1, 2 and 4 are before/after measurements taken on the Apple M3
+at the project's first revision. Each is comparable within itself, not with the
+headline figures above, which are CI's glibc numbers on the current code.
+
 The tail figures in findings 1 and 2 are per-operation percentiles, so they carry the
 resolution caveat from the top of this file: the large numbers (thousands of ns) span many
 ticks and are solid, while any figure at 42 ns is at the harness floor and should be read as
@@ -278,9 +283,9 @@ allocation cost rather than locality (see [Decomposing the win](#decomposing-the
 
 The flat design pays for its speed in sizing discipline. Declaring capacity for 1M live
 orders when only ~5k are ever resting spreads the id table across 24MB (and the node slab
-across another 32MB), and every probe becomes a TLB and cache miss. The baseline barely notices — its cost is dominated by
-pointer-chasing either way — but the optimized engine loses a quarter of its throughput and
-most of its p99 advantage.
+across another 32MB), and every probe becomes a TLB and cache miss. The baseline barely
+notices — its cost is dominated by pointer-chasing either way — but the optimized engine
+loses a quarter of its throughput and most of its p99 advantage.
 
 | `maxOrders` | throughput  | p99     |
 | ----------- | ----------- | ------- |

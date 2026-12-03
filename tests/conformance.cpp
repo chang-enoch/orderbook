@@ -474,11 +474,7 @@ bool Differential(std::uint64_t seed, std::size_t events, Price tick,
     flow.tick = tick;
     flow.pctInvalid = pctInvalid;
 
-    BookConfig cfg;
-    cfg.minPrice = flow.bandLow;
-    cfg.maxPrice = flow.bandHigh;
-    cfg.tick = tick;
-    cfg.maxOrders = maxOrders;
+    const BookConfig cfg = bench::BookConfigFor(flow, maxOrders);
 
     const std::vector<bench::Event> stream = bench::Generate(flow);
     std::printf("  seed %llu, tick %lld, %d%% invalid, capacity %zu\n",
@@ -505,9 +501,20 @@ bool Differential(std::uint64_t seed, std::size_t events, Price tick,
 
 }  // namespace
 
+// usage: orderbook_test [EVENTS]
+// Each differential case runs EVENTS / 2 events (default 200000). Much below
+// the default, the capacity row may never fill its book and fails by design.
 int main(int argc, char** argv) {
     std::size_t events = 200'000;
-    if (argc > 1) events = std::stoull(argv[1]);
+    if (argc > 1) {
+        try {
+            if (argv[1][0] == '-') throw std::invalid_argument(argv[1]);
+            events = std::stoull(argv[1]);
+        } catch (const std::exception&) {
+            std::fprintf(stderr, "usage: orderbook_test [EVENTS]\n");
+            return 2;
+        }
+    }
 
     std::printf("unit cases:\n");
     UnitCases<OrderBook>("baseline");

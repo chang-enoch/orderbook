@@ -10,10 +10,8 @@ using OrderId = std::uint64_t;
 
 enum class Side : std::uint8_t { Buy, Sell };
 
-// Every book operation reports why it was accepted or refused. Without this,
-// "rejected" and "matched nothing" are the same answer, and an engine can
-// destroy an order while reporting success -- which is exactly how the two
-// implementations here were able to disagree silently.
+// Every book operation reports why it was accepted or refused, so a refusal is
+// distinguishable from an order that simply matched nothing.
 enum class Status : std::uint8_t {
     Ok,
     DuplicateId,
@@ -42,10 +40,9 @@ inline const char* StatusName(Status s) {
 }
 
 // The optimized book's open-addressed table needs one OrderId value to mean
-// "empty slot". Reserving the maximum rather than zero matters: zero is a
-// perfectly ordinary id for a feed to send, and using it as the sentinel made
-// AddOrder silently reject it and CancelOrder read out of bounds. Both engines
-// reject this one id explicitly so the rule is visible and testable.
+// "empty slot". It is the maximum rather than zero because zero is an ordinary
+// id for a feed to send. Both engines reject this one id explicitly, so the
+// rule is visible and testable.
 inline constexpr OrderId kReservedOrderId = std::numeric_limits<OrderId>::max();
 
 // Gtc: any unfilled remainder rests on the book.
@@ -77,11 +74,8 @@ struct BookConfig {
     std::size_t maxOrders = 1u << 20;
 };
 
-// Admission rules stop at the constructor unless the config itself is checked.
-// Before this existed, maxOrders == 0 was capacity-exhausted on one engine and
-// accepted on the other, and minPrice > maxPrice constructed fine on one and
-// threw std::length_error out of the other's vector sizing -- the same class of
-// silent divergence as the per-order rules.
+// Both engines refuse the same configs at construction, so an invalid config
+// cannot behave differently on each.
 //
 // The maxOrders cap and the span-in-ticks cap come from the optimized book's
 // 32-bit order handles and level indices, whose all-ones value is reserved as
@@ -96,7 +90,8 @@ inline Status ValidateConfig(const BookConfig& cfg) {
     // signed difference could overflow.
     const std::uint64_t span = static_cast<std::uint64_t>(cfg.maxPrice) -
                                static_cast<std::uint64_t>(cfg.minPrice);
-    // Both engines compute `price - minPrice` in signed arithmetic.
+    // CheckPrice and the optimized book's PriceToIdx compute `price - minPrice`
+    // in signed arithmetic.
     if (span > static_cast<std::uint64_t>(std::numeric_limits<Price>::max()))
         return Status::InvalidConfig;
     if (span / static_cast<std::uint64_t>(cfg.tick) >= kMaxIndex)

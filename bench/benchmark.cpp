@@ -171,8 +171,8 @@ void PrintStats(const char* label, const Stats& s, std::uint64_t tick) {
                 (unsigned long long)s.p50, (unsigned long long)s.p90,
                 (unsigned long long)s.p99, (unsigned long long)s.p999,
                 (unsigned long long)s.p9999, (unsigned long long)s.max,
-                (unsigned long long)(s.p50 / (tick ? tick : 1)),
-                (unsigned long long)(s.p9999 / (tick ? tick : 1)));
+                (unsigned long long)(s.p50 / tick),
+                (unsigned long long)(s.p9999 / tick));
 }
 
 // The median repetition, ranked by `key`. Callers guarantee a non-empty list.
@@ -257,11 +257,7 @@ int main(int argc, char** argv) {
              !inPct(flow.pctInvalid))
         bad = "percentages must be 0-100, and --add plus --cancel at most 100";
 
-    BookConfig cfg;
-    cfg.minPrice = flow.bandLow;
-    cfg.maxPrice = flow.bandHigh;
-    cfg.tick = flow.tick;
-    cfg.maxOrders = capacity;
+    const BookConfig cfg = BookConfigFor(flow, capacity);
     if (!bad && ValidateConfig(cfg) != Status::Ok)
         bad = "--tick must be positive and --capacity between 1 and 2^32-2";
     if (bad) {

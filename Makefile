@@ -38,9 +38,9 @@ $(BUILD)/orderbook_test_asan: tests/conformance.cpp $(LIB_SRC) $(HEADERS) | $(BU
 	$(CXX) $(STD) -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
 	  $(WARN) $(INCLUDE) $(SOURCES) -o $@
 
-# alloc_dealloc_mismatch is OFF by default in Apple's ASan runtime, so a
-# new[]/operator-delete mismatch in the pool allocator went unseen on macOS
-# while GCC flagged it on Linux. Force it on rather than trust the default:
+# alloc_dealloc_mismatch is OFF by default in Apple's ASan runtime, so an
+# allocator mismatch in the pool would pass on macOS and fail on Linux. Force
+# it on rather than trust the default:
 # appended after any ASAN_OPTIONS already in the environment, since later keys
 # win. detect_leaks=0 because LeakSanitizer is unsupported on Apple Silicon and
 # aborts the run there.

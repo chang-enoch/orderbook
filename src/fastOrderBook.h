@@ -114,11 +114,7 @@ private:
     // halves the bytes the probe walks and puts twice as many candidate keys on
     // each cache line; the handle is touched once, on the slot that matched.
     //
-    // The empty-slot sentinel is the maximum OrderId, not zero. Zero is an
-    // ordinary id for a feed to send, and using it as the sentinel meant an
-    // empty slot compared equal to it: AddOrder(0, ...) was refused as a
-    // duplicate, and CancelOrder(0) then indexed the node slab with kNull and
-    // read out of bounds. Both engines now reject the one reserved id.
+    // The empty-slot sentinel is kReservedOrderId (see types.h).
     //
     // Erase uses backward-shift deletion, not tombstones. Tombstones look
     // harmless at first and then quietly destroy this table: an exchange feed
@@ -142,11 +138,9 @@ private:
     void        MapInsert(OrderId id, Handle h);
     void        MapEraseAt(std::size_t slot);
 
-    bool AtCapacity() const {
-        // The probe loop does not terminate on a full table, and linear probing
-        // degrades badly past ~70% load, so half-full is a hard limit.
-        return liveOrders_ >= nodes_.size() || liveOrders_ * 2 >= keys_.size();
-    }
+    // The constructor sizes the id table to at least twice the slab, so a
+    // full slab also bounds the table's load at 50%.
+    bool AtCapacity() const { return liveOrders_ >= nodes_.size(); }
 
     // --- matching ------------------------------------------------------------
     Qty  Match(OrderId taker, Side side, Price limit, Qty qty,
@@ -154,9 +148,10 @@ private:
     void Rest(OrderId id, Side side, Index idx, Qty qty);
     void Unlink(Handle h);
     // These two sit on the hot paths -- LevelEmptied in matching and both in
-    // cancel/modify -- and exist only to avoid writing the same code twice. Left to its own judgement the compiler
-    // outlines them, which measurably costs throughput (~7% here), so they
-    // are forced inline: the factoring must not show up in the numbers.
+    // cancel/modify -- and exist only to avoid writing the same code twice.
+    // Left to its own judgement the compiler outlines them, which measurably
+    // costs throughput (~7% here), so they are forced inline: the factoring
+    // must not show up in the numbers.
     //
     // Removes the resting order whose table entry is at `slot`: unlinks it,
     // frees its node, and erases the entry, with no second probe.

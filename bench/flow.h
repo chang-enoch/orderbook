@@ -90,15 +90,25 @@ struct FlowConfig {
     int           pctCancel   = 30;
     int           pctAggressive = 22;  // share of adds that cross the spread
     int           pctIoc      = 15;    // share of aggressive adds that are IOC
-    // Share of events deliberately made inadmissible. The generator used to
-    // clamp everything into range, which is precisely why the two engines were
-    // able to disagree on rejection for so long without a test noticing.
+    // Share of events deliberately made inadmissible, so the differential test
+    // exercises every rejection path.
     int           pctInvalid  = 0;
     Qty           qtyMin      = 1;
     Qty           qtyMax      = 100;
     int           pctResize   = 70;    // share of modifies that keep the price
     std::size_t   liveRing    = 1u << 16;  // pool of orders cancel/modify draw from
 };
+
+// The book config a tape generated from `cfg` must run against. Every caller
+// builds it here, so the band and tick cannot drift from the generator's.
+inline BookConfig BookConfigFor(const FlowConfig& cfg, std::size_t maxOrders) {
+    BookConfig book;
+    book.minPrice  = cfg.bandLow;
+    book.maxPrice  = cfg.bandHigh;
+    book.tick      = cfg.tick;
+    book.maxOrders = maxOrders;
+    return book;
+}
 
 // Generates a deterministic stream of add/cancel/modify events around a slowly
 // random-walking mid, so the book keeps realistic depth and the touch moves.
@@ -115,12 +125,7 @@ inline std::vector<Event> Generate(const FlowConfig& cfg) {
 
     // Constructed first: it throws on an invalid band or tick, before any of
     // the arithmetic below can divide by a zero tick.
-    BookConfig bookCfg;
-    bookCfg.minPrice  = cfg.bandLow;
-    bookCfg.maxPrice  = cfg.bandHigh;
-    bookCfg.tick      = cfg.tick;
-    bookCfg.maxOrders = cfg.liveRing * 4;
-    OrderBook sim(bookCfg);
+    OrderBook sim(BookConfigFor(cfg, cfg.liveRing * 4));
     std::vector<Trade> trades;
     trades.reserve(256);
 

@@ -5,14 +5,6 @@
 #include <cassert>
 #include <stdexcept>
 
-namespace {
-std::size_t NextPow2(std::size_t n) {
-    std::size_t p = 1;
-    while (p < n) p <<= 1;
-    return p;
-}
-}  // namespace
-
 FastOrderBook::FastOrderBook(const BookConfig& cfg) : cfg_(cfg) {
     if (ValidateConfig(cfg) != Status::Ok)
         throw std::invalid_argument("BookConfig: invalid-config");
@@ -28,11 +20,14 @@ FastOrderBook::FastOrderBook(const BookConfig& cfg) : cfg_(cfg) {
     // The slab is sized once and never grows; the freelist recycles.
     nodes_.resize(cfg.maxOrders);
 
-    // Load factor stays at or below 50%, which keeps linear probes short.
-    const std::size_t cap = NextPow2(std::max<std::size_t>(cfg.maxOrders, 16) * 2);
-    keys_.assign(cap, kEmpty);  // kEmpty is the reserved max id, not zero
+    // At least twice the slab, so the load factor never exceeds 50%. The probe
+    // loops need an empty slot to terminate, and linear probing degrades badly
+    // past ~70% load. AtCapacity() relies on this to check the slab alone.
+    const std::size_t cap = std::bit_ceil(std::max<std::size_t>(cfg.maxOrders, 16) * 2);
+    keys_.assign(cap, kEmpty);
     vals_.assign(cap, kNull);
     mask_ = cap - 1;
+    assert(keys_.size() >= 2 * nodes_.size());
 }
 
 // --- bitmap -----------------------------------------------------------------
@@ -363,10 +358,8 @@ Status FastOrderBook::ModifyOrder(OrderId id, Price newPrice, Qty newQty,
         return Status::Ok;
     }
 
-    // Validate the replacement before destroying the original. Cancelling
-    // first and then failing the re-add deleted the order and returned
-    // success, which is how a reprice to an out-of-band or off-tick price
-    // used to make an order vanish.
+    // Validate the replacement before destroying the original, so a refused
+    // modify leaves the order untouched.
     if (const Status v = CheckOrder(cfg_, id, newPrice, newQty); v != Status::Ok)
         return v;
 
